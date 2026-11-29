@@ -14,13 +14,44 @@ jobs:
           java-version: '17'
       - name: Unzip project
         run: unzip -q YSSZadCraft-Android.zip -d project
+      - name: Use latest index.html if uploaded
+        run: if [ -f index.html ]; then cp index.html project/app/src/main/assets/index.html; fi
+      - name: Set version
+        run: |
+          sed -i 's/versionCode = .*/versionCode = 3/; s/versionName = ".*"/versionName = "2.2"/' project/app/build.gradle.kts
+      - name: Setup signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > project/release.jks
+          cat >> project/app/build.gradle.kts <<'EOT'
+          android {
+              signingConfigs {
+                  create("rel") {
+                      storeFile = file("../release.jks")
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("KEY_ALIAS")
+                      keyPassword = System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("rel")
+                  }
+              }
+          }
+          EOT
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build
+      - name: Build signed APK
         working-directory: project
-        run: gradle assembleDebug --no-daemon
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease -x lintVitalRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: YSSZadCraft-APK
-          path: project/app/build/outputs/apk/debug/*.apk
+          path: project/app/build/outputs/apk/release/*.apk
